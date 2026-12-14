@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-14]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-14, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +26,25 @@ jobs:
           cmake --build "$RUNNER_TEMP/hb-native" --parallel 2
           file "$RUNNER_TEMP/hb-native/HashburstMiner"
           "$RUNNER_TEMP/hb-native/HashburstMiner" --version
+      - name: Verify native macOS executable and package
+        if: runner.os == 'macOS'
+        run: |
+          set -eu
+          arch="$(uname -m)"
+          bin="$RUNNER_TEMP/hb-native/HashburstMiner"
+          lipo -verify_arch "$arch" "$bin"
+          otool -L "$bin"
+          mkdir -p "$RUNNER_TEMP/hb-package"
+          cp "$bin" "$RUNNER_TEMP/hb-package/HashburstMiner"
+          cp LICENSE "$RUNNER_TEMP/hb-package/"
+          tar -czf "$RUNNER_TEMP/HashburstMiner-macos-$arch.tar.gz" -C "$RUNNER_TEMP/hb-package" .
+          shasum -a 256 "$RUNNER_TEMP/HashburstMiner-macos-$arch.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: HashburstMiner-${{ matrix.os }}-candidate
+          path: ${{ runner.temp }}/HashburstMiner-macos-*.tar.gz
+          if-no-files-found: error
       - name: Isolated startup network test
         if: runner.os == 'Linux'
         run: |
