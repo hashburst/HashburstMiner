@@ -1,0 +1,29 @@
+import json, pathlib, socket, subprocess, sys, tempfile, time
+binary = str(pathlib.Path(sys.argv[1]).resolve())
+with tempfile.TemporaryDirectory() as tmp, socket.socket() as pool:
+    pool.bind(("127.0.0.1", 0))
+    pool.listen()
+    pool.settimeout(20)
+    cfg = {"autosave":False,"watch":False,"donate-level":0,"donate-over-proxy":0,"cpu":{"enabled":True,"huge-pages":False},"randomx":{"rdmsr":False,"wrmsr":False},"pools":[{"url":"127.0.0.1:"+str(pool.getsockname()[1]),"user":"fixture","pass":"x","algo":"rx/0","enabled":True,"tls":False}]}
+    path=pathlib.Path(tmp)/"config.json"
+    path.write_text(json.dumps(cfg))
+    trace=pathlib.Path(tmp)/"trace"
+    with open(pathlib.Path(tmp)/"miner.log","w") as log:
+        proc=subprocess.Popen(["strace","-f","-e","trace=connect","-o",str(trace),binary,"-c",str(path)],stdout=log,stderr=log)
+        try:
+            conn,_=pool.accept()
+            with conn:
+                conn.settimeout(10)
+                assert b"login" in conn.recv(65536)
+                time.sleep(3)
+            assert proc.poll() is None
+        finally:
+            # strace follows the child; terminate the whole isolated process group via timeout wrapper in CI.
+            proc.terminate()
+            try: proc.wait(timeout=10)
+            except subprocess.TimeoutExpired: proc.kill(); proc.wait()
+    lines=trace.read_text().splitlines()
+    inet=[line for line in lines if "sa_family=AF_INET" in line]
+    assert inet, "no observed network activity"
+    assert all("127.0.0.1" in line and "htons("+str(pool.getsockname()[1])+")" in line for line in inet), inet
+    print("ZERO_DONATION_STARTUP_NETWORK=PASS")

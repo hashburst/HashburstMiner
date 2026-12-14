@@ -1,0 +1,32 @@
+name: Foundation native candidate
+on:
+  pull_request:
+  push:
+    branches: ['foundation/**']
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y cmake build-essential libuv1-dev libssl-dev libhwloc-dev strace
+      - name: Dependencies macOS
+        if: runner.os == 'macOS'
+        run: brew install libuv openssl@3 hwloc
+      - name: Native CPU build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DWITH_CUDA=OFF -DWITH_OPENCL=OFF -DWITH_MSR=OFF -DWITH_EMBEDDED_CONFIG=OFF
+          cmake --build build --parallel 2
+          file build/HashburstMiner
+          build/HashburstMiner --version
+      - name: Isolated startup network test
+        if: runner.os == 'Linux'
+        run: |
+          sudo unshare --net bash -c 'ip link set lo up; timeout -k 5s 60s python3 foundation/tests/zero_donation.py build/HashburstMiner'
