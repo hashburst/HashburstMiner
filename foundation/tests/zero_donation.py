@@ -1,4 +1,4 @@
-import os, signal, json, pathlib, socket, subprocess, sys, tempfile, time
+import http.client, secrets, os, signal, json, pathlib, socket, subprocess, sys, tempfile, time
 binary = str(pathlib.Path(sys.argv[1]).resolve())
 level = int(sys.argv[2]) if len(sys.argv)>2 else 0
 proxy = int(sys.argv[3]) if len(sys.argv)>3 else 0
@@ -7,6 +7,15 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as pool:
     pool.listen()
     pool.settimeout(20)
     cfg = {"autosave":False,"watch":False,"donate-level":level,"donate-over-proxy":proxy,"cpu":{"enabled":True,"huge-pages":False},"randomx":{"rdmsr":False,"wrmsr":False},"pools":[{"url":"127.0.0.1:"+str(pool.getsockname()[1]),"user":"fixture","pass":"x","algo":"rx/0","enabled":True,"tls":False}]}
+    adapter = len(sys.argv)>4
+    if adapter:
+        sys.path.insert(0,sys.argv[4])
+        from native_miner import collect
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1",0))
+            port=probe.getsockname()[1]
+        token=secrets.token_hex(24)
+        cfg["http"]={"enabled":True,"host":"127.0.0.1","port":port,"access-token":token,"restricted":True}
     path=pathlib.Path(tmp)/"config.json"
     path.write_text(json.dumps(cfg))
     trace=pathlib.Path(tmp)/"trace"
@@ -19,6 +28,17 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as pool:
                 with conn.makefile("rb") as stream:
                     assert json.loads(stream.readline(65536))["method"] == "login"
                 time.sleep(3)
+                if adapter:
+                    for bad in ("wrong-token",):
+                        try: collect(port,bad)
+                        except ValueError: pass
+                        else: raise AssertionError("invalid token accepted")
+                    summary=collect(port,token)
+                    assert summary["quality"]=="native-api"
+                    assert summary["donate_level"]==0, summary
+                    assert summary["accepted"]==0, summary
+                    assert summary["activation_authorized"] is False
+                    print("AI1_REAL_MINER_API=PASS")
             assert proc.poll() is None
         finally:
             if proc.poll() is None: os.killpg(proc.pid, signal.SIGTERM)
@@ -29,5 +49,6 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as pool:
     lines=trace.read_text().splitlines()
     inet=[line for line in lines if "sa_family=AF_INET" in line]
     assert inet, "no observed network activity"
-    assert all("127.0.0.1" in line and "htons("+str(pool.getsockname()[1])+")" in line for line in inet), inet
+    allowed=[pool.getsockname()[1]] + ([port] if adapter else [])
+    assert all("127.0.0.1" in line and any("htons("+str(p)+")" in line for p in allowed) for line in inet), inet
     print("ZERO_DONATION_STARTUP_NETWORK=PASS")

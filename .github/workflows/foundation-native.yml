@@ -19,10 +19,19 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y cmake build-essential libuv1-dev libssl-dev libhwloc-dev strace
       - name: Dependencies macOS
         if: runner.os == 'macOS'
-        run: brew install libuv openssl@3 hwloc
+        run: |
+          for dep in libuv openssl@3 hwloc; do
+            brew list --versions "$dep" | grep -q . || HOMEBREW_NO_AUTO_UPDATE=1 brew install "$dep"
+          done
+          echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+          echo "CMAKE_PREFIX_PATH=$(brew --prefix openssl@3);$(brew --prefix libuv);$(brew --prefix hwloc)" >> "$GITHUB_ENV"
       - name: Native CPU build
         run: |
-          cmake -S . -B "$RUNNER_TEMP/hb-native" -DCMAKE_BUILD_TYPE=Release -DWITH_CUDA=OFF -DWITH_OPENCL=OFF -DWITH_MSR=OFF -DWITH_EMBEDDED_CONFIG=OFF
+          args=()
+          if [ "$RUNNER_OS" = macOS ]; then
+            args+=("-DOPENSSL_ROOT_DIR=$OPENSSL_ROOT_DIR" "-DCMAKE_PREFIX_PATH=$CMAKE_PREFIX_PATH")
+          fi
+          cmake -S . "${args[@]}" -B "$RUNNER_TEMP/hb-native" -DCMAKE_BUILD_TYPE=Release -DWITH_CUDA=OFF -DWITH_OPENCL=OFF -DWITH_MSR=OFF -DWITH_EMBEDDED_CONFIG=OFF
           cmake --build "$RUNNER_TEMP/hb-native" --parallel 2
           file "$RUNNER_TEMP/hb-native/HashburstMiner"
           "$RUNNER_TEMP/hb-native/HashburstMiner" --version
@@ -45,10 +54,17 @@ jobs:
           name: HashburstMiner-${{ matrix.os }}-candidate
           path: ${{ runner.temp }}/HashburstMiner-macos-*.tar.gz
           if-no-files-found: error
+      - uses: actions/checkout@v4
+        if: runner.os == 'Linux'
+        with:
+          repository: hashburst/mining-accelerator
+          ref: 9f434941baa808611ee6389177b61eefa9a827af
+          path: ai1-acceptance
+          persist-credentials: false
       - name: Isolated startup network test
         if: runner.os == 'Linux'
         run: |
-          sudo unshare --net bash -ec 'ip link set lo up; timeout -k 5s 60s python3 foundation/tests/zero_donation.py "$1" 0 0; timeout -k 5s 60s python3 foundation/tests/zero_donation.py "$1" 5 1; timeout -k 5s 60s python3 foundation/tests/zero_donation.py "$1" 100 2' _ "$RUNNER_TEMP/hb-native/HashburstMiner"
+          sudo unshare --net bash -ec 'ip link set lo up; timeout -k 5s 60s python3 foundation/tests/zero_donation.py "$1" 0 0 ai1-acceptance/telemetry; timeout -k 5s 60s python3 foundation/tests/zero_donation.py "$1" 5 1; timeout -k 5s 60s python3 foundation/tests/zero_donation.py "$1" 100 2' _ "$RUNNER_TEMP/hb-native/HashburstMiner"
 
       - name: Shadow allocation regression
         if: always()
