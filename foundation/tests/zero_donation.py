@@ -1,10 +1,12 @@
 import os, signal, json, pathlib, socket, subprocess, sys, tempfile, time
 binary = str(pathlib.Path(sys.argv[1]).resolve())
+level = int(sys.argv[2]) if len(sys.argv)>2 else 0
+proxy = int(sys.argv[3]) if len(sys.argv)>3 else 0
 with tempfile.TemporaryDirectory() as tmp, socket.socket() as pool:
     pool.bind(("127.0.0.1", 0))
     pool.listen()
     pool.settimeout(20)
-    cfg = {"autosave":False,"watch":False,"donate-level":0,"donate-over-proxy":0,"cpu":{"enabled":True,"huge-pages":False},"randomx":{"rdmsr":False,"wrmsr":False},"pools":[{"url":"127.0.0.1:"+str(pool.getsockname()[1]),"user":"fixture","pass":"x","algo":"rx/0","enabled":True,"tls":False}]}
+    cfg = {"autosave":False,"watch":False,"donate-level":level,"donate-over-proxy":proxy,"cpu":{"enabled":True,"huge-pages":False},"randomx":{"rdmsr":False,"wrmsr":False},"pools":[{"url":"127.0.0.1:"+str(pool.getsockname()[1]),"user":"fixture","pass":"x","algo":"rx/0","enabled":True,"tls":False}]}
     path=pathlib.Path(tmp)/"config.json"
     path.write_text(json.dumps(cfg))
     trace=pathlib.Path(tmp)/"trace"
@@ -14,7 +16,8 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as pool:
             conn,_=pool.accept()
             with conn:
                 conn.settimeout(10)
-                assert b"login" in conn.recv(65536)
+                with conn.makefile("rb") as stream:
+                    assert json.loads(stream.readline(65536))["method"] == "login"
                 time.sleep(3)
             assert proc.poll() is None
         finally:
