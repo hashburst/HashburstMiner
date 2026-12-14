@@ -22,14 +22,14 @@ jobs:
         run: brew install libuv openssl@3 hwloc
       - name: Native CPU build
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DWITH_CUDA=OFF -DWITH_OPENCL=OFF -DWITH_MSR=OFF -DWITH_EMBEDDED_CONFIG=OFF
-          cmake --build build --parallel 2
-          file build/HashburstMiner
-          build/HashburstMiner --version
+          cmake -S . -B "$RUNNER_TEMP/hb-native" -DCMAKE_BUILD_TYPE=Release -DWITH_CUDA=OFF -DWITH_OPENCL=OFF -DWITH_MSR=OFF -DWITH_EMBEDDED_CONFIG=OFF
+          cmake --build "$RUNNER_TEMP/hb-native" --parallel 2
+          file "$RUNNER_TEMP/hb-native/HashburstMiner"
+          "$RUNNER_TEMP/hb-native/HashburstMiner" --version
       - name: Isolated startup network test
         if: runner.os == 'Linux'
         run: |
-          sudo unshare --net bash -c 'ip link set lo up; timeout -k 5s 60s python3 foundation/tests/zero_donation.py build/HashburstMiner'
+          sudo unshare --net bash -c 'ip link set lo up; timeout -k 5s 60s python3 foundation/tests/zero_donation.py "$RUNNER_TEMP/hb-native/HashburstMiner"'
 
       - name: Shadow allocation regression
         run: python3 -m unittest discover -s foundation/tests -p test_allocator.py
