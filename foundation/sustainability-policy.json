@@ -1,0 +1,25 @@
+{
+  "schema": "hashburst-infrastructure-sustainability-v1",
+  "status": "design-only",
+  "activation_authorized": false,
+  "baseline": {
+    "nodes": 1000,
+    "daily_gross_eur_cents": 50,
+    "resource_share_bps": 500,
+    "availability_bps": 9000,
+    "participation_bps": 10000,
+    "monthly_cost_eur_cents": 30000,
+    "monthly_gross_target_eur_cents": 67500
+  },
+  "membership": {
+    "consent_before_enrollment": true,
+    "policy_binding_while_active": true,
+    "exit_preserves_accrued_rewards": true
+  },
+  "allocation": {
+    "budget_and_resource_bounded": true,
+    "legacy_donation_disabled": true,
+    "treasury_destination_verified_required": true,
+    "automatic_spending": false
+  }
+}
