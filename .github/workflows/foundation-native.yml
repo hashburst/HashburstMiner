@@ -29,7 +29,8 @@ jobs:
       - name: Isolated startup network test
         if: runner.os == 'Linux'
         run: |
-          sudo unshare --net bash -c 'ip link set lo up; timeout -k 5s 60s python3 foundation/tests/zero_donation.py "$RUNNER_TEMP/hb-native/HashburstMiner"'
+          sudo unshare --net bash -ec 'ip link set lo up; timeout -k 5s 60s python3 foundation/tests/zero_donation.py "$1"' _ "$RUNNER_TEMP/hb-native/HashburstMiner"
 
       - name: Shadow allocation regression
+        if: always()
         run: python3 -m unittest discover -s foundation/tests -p test_allocator.py

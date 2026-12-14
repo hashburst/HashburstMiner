@@ -1,4 +1,4 @@
-import json, pathlib, socket, subprocess, sys, tempfile, time
+import os, signal, json, pathlib, socket, subprocess, sys, tempfile, time
 binary = str(pathlib.Path(sys.argv[1]).resolve())
 with tempfile.TemporaryDirectory() as tmp, socket.socket() as pool:
     pool.bind(("127.0.0.1", 0))
@@ -9,7 +9,7 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as pool:
     path.write_text(json.dumps(cfg))
     trace=pathlib.Path(tmp)/"trace"
     with open(pathlib.Path(tmp)/"miner.log","w") as log:
-        proc=subprocess.Popen(["strace","-f","-e","trace=connect","-o",str(trace),binary,"-c",str(path)],stdout=log,stderr=log)
+        proc=subprocess.Popen(["strace","-f","-e","trace=connect","-o",str(trace),binary,"-c",str(path)],stdout=log,stderr=log,start_new_session=True)
         try:
             conn,_=pool.accept()
             with conn:
@@ -18,10 +18,11 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as pool:
                 time.sleep(3)
             assert proc.poll() is None
         finally:
-            # strace follows the child; terminate the whole isolated process group via timeout wrapper in CI.
-            proc.terminate()
+            if proc.poll() is None: os.killpg(proc.pid, signal.SIGTERM)
             try: proc.wait(timeout=10)
-            except subprocess.TimeoutExpired: proc.kill(); proc.wait()
+            except subprocess.TimeoutExpired: os.killpg(proc.pid, signal.SIGKILL); proc.wait()
+            log.flush()
+            print((pathlib.Path(tmp)/"miner.log").read_text())
     lines=trace.read_text().splitlines()
     inet=[line for line in lines if "sa_family=AF_INET" in line]
     assert inet, "no observed network activity"
