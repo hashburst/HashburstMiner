@@ -41,18 +41,24 @@ jobs:
           set -eu
           arch="$(uname -m)"
           bin="$RUNNER_TEMP/hb-native/HashburstMiner"
-          lipo -verify_arch "$arch" "$bin"
+          case "$arch" in arm64|x86_64) ;; *) exit 1 ;; esac
+          lipo "$bin" -verify_arch "$arch"
+          test "$(lipo -archs "$bin")" = "$arch"
           otool -L "$bin"
           mkdir -p "$RUNNER_TEMP/hb-package"
           cp "$bin" "$RUNNER_TEMP/hb-package/HashburstMiner"
           cp LICENSE "$RUNNER_TEMP/hb-package/"
           tar -czf "$RUNNER_TEMP/HashburstMiner-macos-$arch.tar.gz" -C "$RUNNER_TEMP/hb-package" .
-          shasum -a 256 "$RUNNER_TEMP/HashburstMiner-macos-$arch.tar.gz"
+          cd "$RUNNER_TEMP"
+          shasum -a 256 "HashburstMiner-macos-$arch.tar.gz" | tee "HashburstMiner-macos-$arch.tar.gz.sha256"
+          shasum -a 256 -c "HashburstMiner-macos-$arch.tar.gz.sha256"
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:
           name: HashburstMiner-${{ matrix.os }}-candidate
-          path: ${{ runner.temp }}/HashburstMiner-macos-*.tar.gz
+          path: |
+            ${{ runner.temp }}/HashburstMiner-macos-*.tar.gz
+            ${{ runner.temp }}/HashburstMiner-macos-*.tar.gz.sha256
           if-no-files-found: error
       - uses: actions/checkout@v4
         if: runner.os == 'Linux'
