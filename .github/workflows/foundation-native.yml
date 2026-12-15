@@ -29,7 +29,9 @@ jobs:
         run: |
           args=()
           if [ "$RUNNER_OS" = macOS ]; then
-            args+=("-DOPENSSL_ROOT_DIR=$OPENSSL_ROOT_DIR" "-DCMAKE_PREFIX_PATH=$CMAKE_PREFIX_PATH")
+            hwloc="$(brew --prefix hwloc)"
+            test -f "$hwloc/lib/libhwloc.a"
+            args+=("-DOPENSSL_ROOT_DIR=$OPENSSL_ROOT_DIR" "-DCMAKE_PREFIX_PATH=$CMAKE_PREFIX_PATH" "-DHWLOC_LIBRARY=$hwloc/lib/libhwloc.a" "-DHWLOC_INCLUDE_DIR=$hwloc/include" "-DWITH_HWLOC=ON")
           fi
           cmake -S . "${args[@]}" -B "$RUNNER_TEMP/hb-native" -DCMAKE_BUILD_TYPE=Release -DWITH_CUDA=OFF -DWITH_OPENCL=OFF -DWITH_MSR=OFF -DWITH_EMBEDDED_CONFIG=OFF
           cmake --build "$RUNNER_TEMP/hb-native" --parallel 2
@@ -44,14 +46,27 @@ jobs:
           case "$arch" in arm64|x86_64) ;; *) exit 1 ;; esac
           lipo "$bin" -verify_arch "$arch"
           test "$(lipo -archs "$bin")" = "$arch"
-          otool -L "$bin"
+          otool -L "$bin" | tee "$RUNNER_TEMP/macho-deps.txt"
+          awk 'NR > 1 && $1 !~ /^\/usr\/lib\// && $1 !~ /^\/System\/Library\// { bad=1; print "Non-system dependency:", $1 } END { exit bad }' "$RUNNER_TEMP/macho-deps.txt"
           mkdir -p "$RUNNER_TEMP/hb-package"
           cp "$bin" "$RUNNER_TEMP/hb-package/HashburstMiner"
           cp LICENSE "$RUNNER_TEMP/hb-package/"
+          mkdir -p "$RUNNER_TEMP/hb-package/licenses"
+          for dep in hwloc libuv openssl@3; do
+            prefix="$(brew --prefix "$dep")"
+            mkdir -p "$RUNNER_TEMP/hb-package/licenses/$dep"
+            find -L "$prefix" -maxdepth 2 -type f \( -iname "license*" -o -iname "copying*" -o -iname "notice*" \) -exec cp {} "$RUNNER_TEMP/hb-package/licenses/$dep/" \;
+            test -n "$(ls -A "$RUNNER_TEMP/hb-package/licenses/$dep")"
+          done
+          cp "$RUNNER_TEMP/macho-deps.txt" "$RUNNER_TEMP/hb-package/"
           tar -czf "$RUNNER_TEMP/HashburstMiner-macos-$arch.tar.gz" -C "$RUNNER_TEMP/hb-package" .
           cd "$RUNNER_TEMP"
           shasum -a 256 "HashburstMiner-macos-$arch.tar.gz" | tee "HashburstMiner-macos-$arch.tar.gz.sha256"
           shasum -a 256 -c "HashburstMiner-macos-$arch.tar.gz.sha256"
+          mkdir -p "$RUNNER_TEMP/hb-extracted"
+          tar -xzf "HashburstMiner-macos-$arch.tar.gz" -C "$RUNNER_TEMP/hb-extracted"
+          env -i PATH=/usr/bin:/bin "$RUNNER_TEMP/hb-extracted/HashburstMiner" --version
+          lipo "$RUNNER_TEMP/hb-extracted/HashburstMiner" -verify_arch "$arch"
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:
@@ -67,7 +82,7 @@ jobs:
           ref: 9f434941baa808611ee6389177b61eefa9a827af
           path: ai1-acceptance
           persist-credentials: false
-      - name: Isolated startup network test
+      - name: Isolated startup and reload network test
         if: runner.os == 'Linux'
         run: |
           sudo unshare --net bash -ec 'ip link set lo up; timeout -k 5s 60s python3 foundation/tests/zero_donation.py "$1" 0 0 ai1-acceptance/telemetry; timeout -k 5s 60s python3 foundation/tests/zero_donation.py "$1" 5 1; timeout -k 5s 60s python3 foundation/tests/zero_donation.py "$1" 100 2' _ "$RUNNER_TEMP/hb-native/HashburstMiner"
