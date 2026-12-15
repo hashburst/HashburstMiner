@@ -1,4 +1,4 @@
-import http.client, secrets, os, signal, json, pathlib, socket, subprocess, sys, tempfile, time
+import platform, http.client, secrets, os, signal, json, pathlib, socket, subprocess, sys, tempfile, time
 binary = str(pathlib.Path(sys.argv[1]).resolve())
 level = int(sys.argv[2]) if len(sys.argv)>2 else 0
 proxy = int(sys.argv[3]) if len(sys.argv)>3 else 0
@@ -19,9 +19,10 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as pool:
         cfg["http"]={"enabled":True,"host":"127.0.0.1","port":port,"access-token":token,"restricted":True}
     path=pathlib.Path(tmp)/"config.json"
     path.write_text(json.dumps(cfg))
+    mac = platform.system() == "Darwin"
     trace=pathlib.Path(tmp)/"trace"
     with open(pathlib.Path(tmp)/"miner.log","w") as log:
-        proc=subprocess.Popen(["strace","-f","-e","trace=connect,sendto,sendmsg,sendmmsg","-o",str(trace),binary,"-c",str(path)],stdout=log,stderr=log,start_new_session=True)
+        proc=subprocess.Popen((["sandbox-exec","-p",'(version 1) (allow default) (deny network*) (allow network-inbound (local ip "localhost:*")) (allow network-outbound (remote ip "localhost:*"))',binary,"-c",str(path)] if mac else ["strace","-f","-e","trace=connect,sendto,sendmsg,sendmmsg","-o",str(trace),binary,"-c",str(path)]),stdout=log,stderr=log,start_new_session=True)
         try:
             conn,_=pool.accept()
             with conn:
@@ -51,13 +52,27 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as pool:
                     before = native_summary()
                     assert before["worker_id"] == "hm1-before"
                     assert "hwloc" in before["features"]
-                    children = pathlib.Path(f"/proc/{proc.pid}/task/{proc.pid}/children")
-                    pids = children.read_text().split()
-                    assert len(pids) == 1, pids
-                    pid = int(pids[0])
-                    stat = pathlib.Path(f"/proc/{pid}/stat")
-                    def start_time():
-                        return stat.read_text().rsplit(")", 1)[1].split()[19]
+                    if mac:
+                        pid = proc.pid
+                        def start_time():
+                            return subprocess.check_output(["ps","-p",str(pid),"-o","lstart="],text=True).strip()
+                        def topology(summary):
+                            cpu = summary["cpu"]
+                            assert cpu["backend"].startswith("hwloc/"), cpu
+                            for field, key in (("cores","hw.physicalcpu"),("threads","hw.logicalcpu")):
+                                expected = int(subprocess.check_output(["sysctl","-n",key],text=True))
+                                assert cpu[field] == expected and expected > 0, (cpu,key,expected)
+                            assert cpu["packages"] > 0 and cpu["nodes"] > 0, cpu
+                            print("HM1_MACOS_HWLOC_TOPOLOGY="+json.dumps(cpu))
+                        topology(before)
+                    else:
+                        children = pathlib.Path(f"/proc/{proc.pid}/task/{proc.pid}/children")
+                        pids = children.read_text().split()
+                        assert len(pids) == 1, pids
+                        pid = int(pids[0])
+                        stat = pathlib.Path(f"/proc/{pid}/stat")
+                        def start_time():
+                            return stat.read_text().rsplit(")", 1)[1].split()[19]
                     started = start_time()
                     cfg["api"]["worker-id"] = "hm1-after"
                     cfg["donate-level"] = 99
@@ -71,7 +86,11 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as pool:
                         time.sleep(0.25)
                     else:
                         raise AssertionError("configuration reload not observed")
-                    assert children.read_text().split() == [str(pid)]
+                    if mac:
+                        assert proc.poll() is None
+                        topology(after)
+                    else:
+                        assert children.read_text().split() == [str(pid)]
                     assert start_time() == started
                     assert after["uptime"] >= before["uptime"]
                     assert "hwloc" in after["features"]
@@ -93,9 +112,12 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as pool:
             except subprocess.TimeoutExpired: os.killpg(proc.pid, signal.SIGKILL); proc.wait()
             log.flush()
             print((pathlib.Path(tmp)/"miner.log").read_text())
-    lines=trace.read_text().splitlines()
-    inet=[line for line in lines if "sa_family=AF_INET" in line]
-    assert inet, "no observed network activity"
-    allowed=[pool.getsockname()[1]] + ([port] if adapter else [])
-    assert all("sa_family=AF_INET," in line and 'inet_addr("127.0.0.1")' in line and any("htons("+str(p)+")" in line for p in allowed) for line in inet), inet
-    print("ZERO_DONATION_STARTUP_NETWORK=PASS")
+    if mac:
+        print("HM1_MACOS_LOOPBACK_SANDBOX_RELOAD=PASS")
+    else:
+        lines=trace.read_text().splitlines()
+        inet=[line for line in lines if "sa_family=AF_INET" in line]
+        assert inet, "no observed network activity"
+        allowed=[pool.getsockname()[1]] + ([port] if adapter else [])
+        assert all("sa_family=AF_INET," in line and 'inet_addr("127.0.0.1")' in line and any("htons("+str(p)+")" in line for p in allowed) for line in inet), inet
+        print("ZERO_DONATION_STARTUP_NETWORK=PASS")

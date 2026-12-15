@@ -67,6 +67,18 @@ jobs:
           tar -xzf "HashburstMiner-macos-$arch.tar.gz" -C "$RUNNER_TEMP/hb-extracted"
           env -i PATH=/usr/bin:/bin "$RUNNER_TEMP/hb-extracted/HashburstMiner" --version
           lipo "$RUNNER_TEMP/hb-extracted/HashburstMiner" -verify_arch "$arch"
+      - uses: actions/checkout@v4
+        if: runner.os == 'macOS'
+        with:
+          repository: hashburst/mining-accelerator
+          ref: 9f434941baa808611ee6389177b61eefa9a827af
+          path: ai1-acceptance
+          persist-credentials: false
+      - name: macOS extracted binary topology and reload acceptance
+        if: runner.os == 'macOS'
+        timeout-minutes: 3
+        run: |
+          python3 foundation/tests/zero_donation.py "$RUNNER_TEMP/hb-extracted/HashburstMiner" 5 1 ai1-acceptance/telemetry
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:
