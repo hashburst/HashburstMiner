@@ -217,9 +217,9 @@ void HashburstMiner::Pools::toJSON(rapidjson::Value &out, rapidjson::Document &d
 
 void HashburstMiner::Pools::setDonateLevel(int level)
 {
-    if (level >= kMinimumDonateLevel && level <= 99) {
-        m_donateLevel = level;
-    }
+    // Legacy donation is disabled; federation contributions use a separate policy.
+    (void)level;
+    m_donateLevel = 0;
 }
 
 

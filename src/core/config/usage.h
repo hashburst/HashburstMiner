@@ -74,8 +74,8 @@ static inline const std::string &usage()
     u += "  -r, --retries=N               number of times to retry before switch to backup server (default: 5)\n";
     u += "  -R, --retry-pause=N           time to pause between retries (default: 5)\n";
     u += "      --user-agent              set custom user-agent string for pool\n";
-    u += "      --donate-level=N          donate level, default 1%% (1 minute in 100 minutes)\n";
-    u += "      --donate-over-proxy=N     control donate over HashburstMiner-proxy feature\n";
+    u += "      --donate-level=N          legacy donation disabled in Foundation candidate\n";
+    u += "      --donate-over-proxy=N     legacy donation proxy setting (inactive)\n";
 
     u += "\nCPU backend:\n";
 

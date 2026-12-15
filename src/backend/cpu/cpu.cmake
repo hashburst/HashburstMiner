@@ -29,7 +29,7 @@ if (WITH_HWLOC)
     else()
         find_package(HWLOC REQUIRED)
         include_directories(${HWLOC_INCLUDE_DIR})
-        set(CPUID_LIB ${HWLOC_LIBRARY})
+        set(CPUID_LIB ${HWLOC_LIBRARIES})
     endif()
 
     add_definitions(/DHashburstMiner_FEATURE_HWLOC)
