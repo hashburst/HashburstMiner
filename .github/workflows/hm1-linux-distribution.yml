@@ -1,0 +1,76 @@
+name: HM1 isolated Linux x86_64 distribution candidate
+on:
+  push:
+    branches: [release/hm1-linux-x86_64]
+  pull_request:
+    branches: [master]
+    paths: ['.github/workflows/hm1-linux-distribution.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    env:
+      HM1_SOURCE: 7a2f0b30b80aa301b2e40d214e11fc90926d57be
+      PACKAGE: HashburstMiner-HM1-linux-x86_64.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7a2f0b30b80aa301b2e40d214e11fc90926d57be
+          persist-credentials: false
+      - name: Verify accepted source and target
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HM1_SOURCE"
+          test "$(uname -m)" = x86_64
+          grep -q '^VERSION_ID="22.04"$' /etc/os-release
+      - name: Linux build dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake build-essential libuv1-dev libssl-dev libhwloc-dev strace binutils
+      - name: Build accepted source
+        run: |
+          set -euo pipefail
+          cmake -S . -B "$RUNNER_TEMP/hb-native" -DCMAKE_BUILD_TYPE=Release -DWITH_CUDA=OFF -DWITH_OPENCL=OFF -DWITH_MSR=OFF -DWITH_EMBEDDED_CONFIG=OFF -DWITH_HWLOC=ON
+          cmake --build "$RUNNER_TEMP/hb-native" --parallel 2
+          mkdir -p "$RUNNER_TEMP/hm1-package" "$RUNNER_TEMP/hm1-dist"
+          install -m 0755 "$RUNNER_TEMP/hb-native/HashburstMiner" "$RUNNER_TEMP/hm1-package/HashburstMiner"
+          install -m 0644 LICENSE "$RUNNER_TEMP/hm1-package/LICENSE"
+          readelf -h "$RUNNER_TEMP/hm1-package/HashburstMiner" | grep 'Advanced Micro Devices X86-64'
+          ldd "$RUNNER_TEMP/hm1-package/HashburstMiner" | tee "$RUNNER_TEMP/hm1-dist/native-dependencies.txt"
+          ! grep -q 'not found' "$RUNNER_TEMP/hm1-dist/native-dependencies.txt"
+          "$RUNNER_TEMP/hm1-package/HashburstMiner" --version
+      - name: Build archive manifest and provenance
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/hm1-package" <<'PY'
+          import hashlib, json, os, pathlib, sys
+          root=pathlib.Path(sys.argv[1])
+          files={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir()}
+          payload={'schema':'hashburst-hm1-linux-distribution-v1','source_commit':os.environ['HM1_SOURCE'],'platform':'linux-x86_64','build_baseline':'ubuntu-22.04','files':files,'workflow_run':int(os.environ['GITHUB_RUN_ID']),'workflow_sha':os.environ['GITHUB_SHA'],'production_activation_authorized':False}
+          (root/'manifest.json').write_text(json.dumps(payload,indent=2,sort_keys=True)+'\n')
+          PY
+          tar --sort=name --mtime="@$(git show -s --format=%ct HEAD)" --owner=0 --group=0 --numeric-owner -C "$RUNNER_TEMP/hm1-package" -czf "$RUNNER_TEMP/hm1-dist/$PACKAGE" HashburstMiner LICENSE manifest.json
+          cd "$RUNNER_TEMP/hm1-dist"
+          sha256sum "$PACKAGE" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/checkout@v4
+        with:
+          repository: hashburst/mining-accelerator
+          ref: 9f434941baa808611ee6389177b61eefa9a827af
+          path: ai1-acceptance
+          persist-credentials: false
+      - name: Real isolated acceptance of extracted package
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/hm1-extracted"
+          tar -xzf "$RUNNER_TEMP/hm1-dist/$PACKAGE" -C "$RUNNER_TEMP/hm1-extracted"
+          cmp "$RUNNER_TEMP/hm1-package/HashburstMiner" "$RUNNER_TEMP/hm1-extracted/HashburstMiner"
+          sudo unshare --net bash -ec 'ip link set lo up; timeout -k 5s 60s python3 foundation/tests/zero_donation.py "$1" 0 0 ai1-acceptance/telemetry; timeout -k 5s 60s python3 foundation/tests/zero_donation.py "$1" 5 1; timeout -k 5s 60s python3 foundation/tests/zero_donation.py "$1" 100 2' _ "$RUNNER_TEMP/hm1-extracted/HashburstMiner"
+          echo HM1_LINUX_RELEASE_ARCHIVE_ISOLATED_ACCEPTANCE=PASS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hm1-linux-x86_64-signable-candidate
+          path: ${{ runner.temp }}/hm1-dist/
+          if-no-files-found: error
