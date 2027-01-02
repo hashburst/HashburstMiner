@@ -1,5 +1,12 @@
 # HashburstMiner
 
+## Release references
+
+[HM1 hm1-foundation-7a2f0b3](https://github.com/hashburst/HashburstMiner/releases/tag/hm1-foundation-7a2f0b3) · [Node Installer v2.2.3](https://github.com/hashburst/node-installer/releases/tag/v2.2.3) · [Installation and verification](https://github.com/hashburst/node-installer/blob/v2.2.3/docs/operations/INSTALLER-v2.2.3-PRODUCTIVE.md)
+
+Linux provisioning and running a mining session are separate operations. Installer v2.2.3 starts the HVM observer and Web3 after explicit activation. Mining stays off. Earlier v2.2.2 instructions apply only to isolated field tests.
+
+
 HashburstMiner is a Fork of **[XMRig](https://github.com/xmrig)** that is a high performance, open source, cross platform RandomX, KawPow, CryptoNight and GhostRider unified CPU/GPU miner and RandomX benchmark. The HM1 release below targets Linux x86-64. Upstream platform support is broader.
 
 ## Mining backends
